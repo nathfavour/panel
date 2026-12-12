@@ -56,7 +56,7 @@ class DaemonJob extends Model
 
     // Kinds that build or switch an app: quiet for a long while is normal
     // there, so they're only stale once their own time is up.
-    public const array LONG_KINDS = ['deploy', 'rollback'];
+    public const array LONG_KINDS = ['deploy', 'rollback', 'serverless_build'];
 
     /** Jobs whose output is a console's: shown only to people who see the console. */
     public const array CONSOLE_KINDS = ['service_exec', 'agent_run'];

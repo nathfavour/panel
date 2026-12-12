@@ -380,6 +380,16 @@ final class ActivityLine
                 default => $set('made a deploy hook for'),
             },
             'app.schedules' => $set('changed the scheduled commands of'),
+            'serverless.created' => $set('made the serverless app', isset($meta['kind']) ? $t('(:kind)', ['kind' => (string) $meta['kind']]) : null),
+            'serverless.deploy' => $set(($meta['trigger'] ?? null) === 'push' ? 'started a deploy from a push of' : 'started a deploy of', isset($meta['deploy']) ? $t('(#:number)', ['number' => (string) $meta['deploy']]) : null),
+            'serverless.live' => $set('put live', isset($meta['deploy']) ? $t('deploy #:number', ['number' => (string) $meta['deploy']]) : null, 'good'),
+            'serverless.rollback' => $set('rolled back', isset($meta['deploy']) ? $t('to deploy #:number', ['number' => (string) $meta['deploy']]) : null, 'warn'),
+            'serverless.settings' => $set('changed the settings of the serverless app', isset($meta['changed']) && is_array($meta['changed']) ? $t('(:what)', ['what' => implode(', ', array_map(fn ($field) => str_replace('_', ' ', (string) $field), $meta['changed']))]) : null),
+            'serverless.domain' => ($meta['removed'] ?? false) === true
+                ? $set($t('took :domain off', ['domain' => (string) ($meta['domain'] ?? '')]), null, 'warn')
+                : $set($t('added :domain to', ['domain' => (string) ($meta['domain'] ?? '')])),
+            'serverless.remove' => $set('started removing the serverless app', ($meta['at_provider'] ?? true) ? 'and what it made at its provider' : null, 'warn'),
+            'serverless.removed' => $set('removed the serverless app', null, 'warn'),
             'app.scaling' => match ($meta['mode'] ?? null) {
                 'manual' => $set('scaled', $t('to :count', ['count' => trans_choice(':count copy|:count copies', (int) ($meta['replicas'] ?? 1), ['count' => (int) ($meta['replicas'] ?? 1)])]).$elsewhere($meta)),
                 'auto' => $set('turned on auto-scaling for', $t('(:min to :max copies, :target% CPU)', ['min' => (int) ($meta['min'] ?? 1), 'max' => (int) ($meta['max'] ?? 1), 'target' => (int) ($meta['cpu_target'] ?? 0)]).$elsewhere($meta)),

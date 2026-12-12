@@ -20,9 +20,12 @@ final class CloudflareClient extends ProviderClient
 
     public function __construct(private readonly string $token) {}
 
+    // Only pointed elsewhere to test against a local stand-in (serverless.endpoints.cloudflare).
     protected function baseUrl(): string
     {
-        return self::URL;
+        $url = config('serverless.endpoints.cloudflare');
+
+        return is_string($url) && $url !== '' ? $url : self::URL;
     }
 
     protected function providerName(): string

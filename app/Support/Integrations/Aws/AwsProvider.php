@@ -160,7 +160,7 @@ final class AwsProvider extends Provider implements ChoosesRegions, ManagesLoadB
 
     public function capabilities(): array
     {
-        return [Capability::Servers, Capability::CreateServers, Capability::Resize, Capability::Power, Capability::Snapshots, Capability::DeleteServers, Capability::LoadBalancers];
+        return [Capability::Servers, Capability::CreateServers, Capability::Resize, Capability::Power, Capability::Snapshots, Capability::DeleteServers, Capability::LoadBalancers, Capability::Serverless];
     }
 
     public function describe(Capability $capability): string
@@ -172,6 +172,7 @@ final class AwsProvider extends Provider implements ChoosesRegions, ManagesLoadB
             Capability::Power => self::t('Restarts a linked instance, or stops it and starts it again, even when its daemon is offline.'),
             Capability::Snapshots => self::t('Takes, lists and deletes EBS snapshots of a linked instance’s root volume, without stopping it.'),
             Capability::DeleteServers => self::t('Terminates a linked instance for good. Volumes set to stay after it ends, and Elastic IP addresses, stay in the account.'),
+            Capability::Serverless => self::t('Deploys Next.js apps to Lambda behind CloudFront, and static sites to S3 behind CloudFront, with certificates from ACM for custom domains. It needs the serverless policy too, shown when you make a serverless app.'),
             default => parent::describe($capability),
         };
     }

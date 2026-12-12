@@ -148,6 +148,7 @@ class HandleInertiaRequests extends Middleware
             'githubAppSetup' => fn () => $request->routeIs('workspace.*') && ($workspace = $request->route('workspace')) instanceof Workspace
                 && GitHubAppSetupController::canManage($request->user(), $workspace),
             'agentsPreview' => (bool) config('serveros.agents'),
+            'serverlessEnabled' => (bool) config('serverless.enabled'),
             'panelVersion' => fn () => $request->user() === null ? null : InstallPing::version(),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'staff' => fn () => [

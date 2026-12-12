@@ -8,7 +8,7 @@ final class ActivityGroups
 {
     /** @var array<string, array{0: string, 1: list<string>, 2?: list<string>}> */
     public const GROUPS = [
-        'deploys' => ['Deploys and apps', ['service.deploy', 'service.rollback', 'app.', 'github.', 'registry.', 'project.', 'import.']],
+        'deploys' => ['Deploys and apps', ['service.deploy', 'service.rollback', 'app.', 'serverless.', 'github.', 'registry.', 'project.', 'import.']],
         'services' => ['Services', ['service.', 'service_group.'], ['service.deploy', 'service.rollback']],
         'machines' => ['Machines and console', ['machine.', 'machines.', 'cloud.', 'machine_group.', 'tag.', 'tags.', 'machine_policy.', 'updates.', 'daemon.', 'console.', 'file.', 'job.']],
         'monitors' => ['Monitors and alerts', ['monitor.', 'alerts.', 'issues.', 'status_page.']],

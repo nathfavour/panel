@@ -14,6 +14,7 @@ final class ApiRoutes
         'Service groups' => 'Groups of services on one machine.',
         'Jobs' => 'Work on a machine runs as a job. Follow it until it’s finished.',
         'Apps and deploys' => 'Deploy one-click templates or your own code, ship new versions, roll back and set domains.',
+        'Serverless apps' => 'Next.js apps and static sites built on one of your machines and deployed to Cloudflare Workers, AWS Lambda, or S3 and CloudFront.',
         'Monitors' => 'Uptime checks for sites, ports and machines.',
         'Alerts' => 'Where alerts go.',
         'Status pages' => 'Each machine’s public status page, and the workspace’s fleet page.',
@@ -180,6 +181,12 @@ final class ApiRoutes
                 ['POST', 'projects/{project}/parts', 'add_to_project'],
                 ['POST', 'projects/{project}/resources', 'add_project_resource'],
                 ['POST', 'projects/{project}/connections', 'connect_project_app'],
+            ],
+            'Serverless apps' => [
+                ['GET', 'serverless-apps', 'list_serverless_apps'],
+                ['GET', 'serverless-apps/{app}', 'get_serverless_app'],
+                ['POST', 'serverless-apps/{app}/deploys', 'deploy_serverless_app'],
+                ['POST', 'serverless-apps/{app}/rollback', 'rollback_serverless_app'],
             ],
             'Monitors' => [
                 ['GET', 'monitors', 'list_monitors'],

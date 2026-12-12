@@ -262,6 +262,12 @@ class Workspace extends Model
         return $this->hasFeature(Feature::Scim);
     }
 
+    /** @return HasMany<ServerlessApp, $this> */
+    public function serverlessApps(): HasMany
+    {
+        return $this->hasMany(ServerlessApp::class);
+    }
+
     /**
      * @return HasMany<Monitor, $this>
      */

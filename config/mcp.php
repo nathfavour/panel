@@ -10,6 +10,7 @@ return [
         Tools\TagTools::class,
         Tools\ServiceTools::class,
         Tools\DeployTools::class,
+        Tools\ServerlessTools::class,
         Tools\ProjectTools::class,
         Tools\ImportTools::class,
         Tools\MonitorTools::class,

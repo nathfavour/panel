@@ -9,6 +9,7 @@ use App\Models\Workflow;
 use App\Support\Deploys\DeployOnPush;
 use App\Support\GitHub\GitHubApp;
 use App\Support\Projects\Previews;
+use App\Support\Serverless\ServerlessDeploys;
 use App\Support\Workflows\WorkflowEngine;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -17,7 +18,7 @@ use Throwable;
 
 class GitHubWebhookController extends Controller
 {
-    public function __invoke(Request $request, WorkflowEngine $engine, Previews $previews, DeployOnPush $apps): JsonResponse
+    public function __invoke(Request $request, WorkflowEngine $engine, Previews $previews, DeployOnPush $apps, ServerlessDeploys $serverlessDeploys): JsonResponse
     {
         if (! GitHubApp::signed($request->getContent(), $request->header('X-Hub-Signature-256'))) {
             return response()->json(['error' => 'Bad signature.'], 401);
@@ -82,8 +83,12 @@ class GitHubWebhookController extends Controller
         }
 
         $deploys = $apps->handle($workspaces, $repo, $branch, $commit);
+        $serverless = $serverlessDeploys->onPush($workspaces, $repo, $branch, $commit, $message);
 
-        return response()->json(['started' => $started, 'skipped' => $skipped, 'deploys' => $deploys['started'], 'deploysSkipped' => $deploys['skipped']], 202);
+        return response()->json([
+            'started' => $started, 'skipped' => $skipped,
+            'deploys' => $deploys['started'] + $serverless['started'], 'deploysSkipped' => $deploys['skipped'] + $serverless['skipped'],
+        ], 202);
     }
 
     /** @return list<int> */

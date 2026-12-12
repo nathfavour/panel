@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\Serverless\CheckServerlessDomains;
 use App\Models\ChatPost;
 use App\Support\Edition;
 use App\Support\InstallPing;
@@ -22,6 +23,8 @@ Schedule::command('traffic:roll-up')->everyTenMinutes()->withoutOverlapping(10);
 Schedule::command('logs:flush-buffers')->everyMinute()->withoutOverlapping(5);
 Schedule::command('view-as:close-stale')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('imports:tidy')->everyFiveMinutes()->withoutOverlapping();
+// Serverless apps' custom domains on AWS: a certificate ACM has issued goes on CloudFront.
+Schedule::job(new CheckServerlessDomains)->everyTwoMinutes()->name('serverless-domains')->withoutOverlapping(10);
 Schedule::command('monitors:run')->everyThirtySeconds()->withoutOverlapping(5)->runInBackground();
 Schedule::command('monitors:run --prune')->dailyAt('03:17')->withoutOverlapping();
 Schedule::command('model:prune', ['--model' => [ChatPost::class]])->dailyAt('03:29')->withoutOverlapping();

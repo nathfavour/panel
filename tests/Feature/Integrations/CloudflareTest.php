@@ -134,7 +134,7 @@ test('connecting Cloudflare checks the token, lists its zones and keeps the toke
 
     $integration = Integration::query()->sole();
     expect($integration->label)->toBe('Acme')
-        ->and($integration->meta)->toBe(['account' => 'Acme', 'zones' => 2])
+        ->and($integration->meta)->toBe(['account' => 'Acme', 'account_id' => 'acc1', 'zones' => 2])
         ->and($integration->credential('token'))->toBe(FakeCloudflare::TOKEN)
         ->and(DB::table('integrations')->value('credentials'))->not->toContain(FakeCloudflare::TOKEN)
         ->and($cloudflare->called())->toBe(['GET user/tokens/verify', 'GET zones'])

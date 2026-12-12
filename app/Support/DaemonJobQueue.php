@@ -37,7 +37,7 @@ class DaemonJobQueue
 {
     public const DEPLOY_TIMEOUT_SECS = 1800;
 
-    public const array NEEDS_PLAN = ['deploy', 'release', 'rollback', 'scale', 'service_exec', 'agent_run', 'service_clone', 'database_query'];
+    public const array NEEDS_PLAN = ['deploy', 'release', 'rollback', 'scale', 'service_exec', 'agent_run', 'service_clone', 'database_query', 'serverless_build'];
 
     private const array READS = ['database_query', 'service_logs', 'service_inspect', 'discover', 'file_list', 'file_read', 'package_updates', 'disk_usage', 'docker_resources', 'image_packages', 'repo_inspect'];
 
@@ -509,6 +509,15 @@ class DaemonJobQueue
      */
     private function withRepoToken(Machine $machine, array $command): array
     {
+        // A serverless build's checkout is cloned by the daemon with the token; the build never sees it.
+        if (($command['job']['type'] ?? null) === 'serverless_build' && is_string($command['job']['checkout']['repo'] ?? null)) {
+            $token = self::tokenFor($machine, $command['job']['checkout']['repo']);
+            if ($token !== null) {
+                $command['job']['checkout']['token'] = $token;
+            }
+
+            return $command;
+        }
         $repo = $command['job']['repo'] ?? null;
         if (! in_array($command['job']['type'] ?? null, ['deploy', 'repo_inspect'], true) || ! is_string($repo)) {
             return $command;
@@ -533,6 +542,17 @@ class DaemonJobQueue
         $command['job']['repo_token'] = $token;
 
         return $command;
+    }
+
+    /** A token for a private repository on the workspace's GitHub App or GitLab, if it has one. */
+    private static function tokenFor(Machine $machine, string $repo): ?string
+    {
+        if (preg_match('#^https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$#', $repo, $m) === 1) {
+            return app(GitHubApp::class)->tokenFor($machine->workspace, $m[1], $m[2]);
+        }
+        $gitlab = app(GitLabRepositories::class)->find($machine->workspace, $repo);
+
+        return $gitlab === null ? null : $gitlab[0]->credential('token');
     }
 
     // Added as the job is sent, never stored, like the repository token: the
@@ -869,6 +889,12 @@ class DaemonJobQueue
     public static function canProjectData(Machine $machine): bool
     {
         return self::atLeast($machine, (string) config('daemon.project_data_since'));
+    }
+
+    /** Whether the daemon builds serverless apps in a throwaway container (serverless_build). */
+    public static function canBuildServerless(Machine $machine): bool
+    {
+        return self::atLeast($machine, (string) config('daemon.serverless_build_since'));
     }
 
     /** Whether the daemon runs each coding agent run in a fresh container of its own (agent_run). */
