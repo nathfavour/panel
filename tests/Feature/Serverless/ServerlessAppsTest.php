@@ -136,8 +136,9 @@ test('making an app checks the name is free at Cloudflare, then deploys it on th
         ->and($job->machine_id)->toBe($machine->id)
         ->and($job->command['job']['image'])->toBe('node:22-bookworm')
         ->and($job->command['job']['checkout'])->toBe(['repo' => 'https://github.com/acme/shop', 'branch' => 'main'])
-        ->and($job->command['job']['env']['CLOUDFLARE_ACCOUNT_ID'])->toBe(SL_CF_ACCOUNT)
-        ->and($job->command['job']['env']['SERVEROS_SCRIPT'])->toBe('my-shop')
+        ->and($job->command['job'])->not->toHaveKey('env')
+        ->and($job->command['job']['command'])->toContain("export CLOUDFLARE_ACCOUNT_ID='".SL_CF_ACCOUNT."'")
+        ->and($job->command['job']['command'])->toContain("export SERVEROS_SCRIPT='my-shop'")
         ->and($job->command['job']['command'])->toContain('npx opennextjs-cloudflare build')
         ->and($job->command['job']['command'])->toContain('--var "STRIPE_KEY:$STRIPE_KEY"');
 
@@ -147,7 +148,9 @@ test('making an app checks the name is free at Cloudflare, then deploys it on th
     $sent = slSent()[0];
     expect($sent['job']['env']['CLOUDFLARE_API_TOKEN'])->toBe(SL_CF_TOKEN)
         ->and($sent['job']['env']['STRIPE_KEY'])->toBe('sk_live_supersecret')
-        ->and($sent['job']['type'])->toBe('serverless_build');
+        ->and($sent['job']['type'])->toBe('serverless_build')
+        // Only secrets go as settings, so the machine's log scrubbing leaves names like the Worker's alone.
+        ->and(array_keys($sent['job']['env']))->toEqualCanonicalizing(['CLOUDFLARE_API_TOKEN', 'STRIPE_KEY']);
 
     expect(Activity::query()->where('action', 'serverless.created')->exists())->toBeTrue()
         ->and(Activity::query()->where('action', 'serverless.deploy')->exists())->toBeTrue();

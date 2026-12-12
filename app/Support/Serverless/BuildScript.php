@@ -9,8 +9,10 @@ use App\Models\ServerlessDeployment;
  * The shell a serverless build runs on the machine, in a fresh container
  * from the app's Node.js image, in the app's folder of the checkout: it
  * installs with the repository's own package manager, builds, and runs the
- * target's deploy step. Nothing secret is written here: tokens and upload
- * forms reach it as settings, and this script is stored with the job.
+ * target's deploy step. Nothing secret is written here: tokens, upload
+ * forms and the app's own settings reach it as the job's settings, which
+ * the machine keeps out of the log. Plain values (the Worker's name, the
+ * output folder) are exported here instead, so the log can show them.
  */
 final class BuildScript
 {
@@ -19,9 +21,14 @@ final class BuildScript
 
     public static function for(ServerlessApp $app, ServerlessDeployment $deployment, BuildPlan $plan): string
     {
+        $exports = [];
+        foreach ([...self::env($app, $deployment), ...$plan->env] as $name => $value) {
+            $exports[] = 'export '.$name.'='.escapeshellarg($value);
+        }
         $lines = [
             '# ServerOS serverless build: '.ServerlessApp::labelFor($app->framework, $app->provider).', deploy #'.$deployment->number,
             'set -eu',
+            ...$exports,
             self::prelude(),
             self::helper('upload.mjs'),
             self::helper('zip.mjs'),

@@ -158,6 +158,7 @@ final class CloudFrontConfig
     public static function originPath(string $config): ?string
     {
         $dom = self::load($config);
+
         return self::first(self::xpath($dom), '/cf:DistributionConfig/cf:Origins/cf:Items/cf:Origin/cf:OriginPath')?->textContent;
     }
 

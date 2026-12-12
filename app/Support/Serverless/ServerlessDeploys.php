@@ -85,8 +85,8 @@ final class ServerlessDeploys
                 'type' => 'serverless_build',
                 'run' => 'sl'.$app->id.'-'.$deployment->number,
                 'image' => self::image($app),
+                // Plain settings are exported in the script; secrets are added as the job is sent.
                 'command' => BuildScript::for($app, $deployment, $plan),
-                'env' => [...BuildScript::env($app, $deployment), ...$plan->env],
                 'checkout' => ['repo' => $app->repo, 'branch' => $app->branch],
                 ...($deployment->commit === null ? [] : ['commit' => $deployment->commit]),
                 ...($app->base_dir === null || $app->base_dir === '' ? [] : ['base_dir' => $app->base_dir]),
