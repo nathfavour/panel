@@ -15,6 +15,7 @@ use App\Support\Audit\AuditContext;
 use App\Support\Audit\Audited;
 use App\Support\Integrations\Aws\AwsRegions;
 use App\Support\Integrations\Capability;
+use App\Support\Integrations\Cloudflare\CloudflareProvider;
 use App\Support\Serverless\ServerlessDeploys;
 use App\Support\Serverless\ServerlessDetect;
 use App\Support\Serverless\ServerlessFailed;
@@ -42,6 +43,8 @@ class ServerlessAppController extends Controller
         $this->enabled();
         Gate::authorize('view', $workspace);
 
+        $deploys = app(ServerlessDeploys::class);
+        $workspace->serverlessApps()->whereHas('deployments', fn ($q) => $q->whereIn('state', ServerlessDeployment::RUNNING))->get()->each(fn (ServerlessApp $app) => $deploys->expireStale($app));
         $apps = $workspace->serverlessApps()->with(['liveDeployment', 'integration'])->withCount('domains')->orderBy('name')->get();
         $latest = ServerlessDeployment::query()->whereIn('serverless_app_id', $apps->pluck('id'))
             ->selectRaw('serverless_app_id, max(id) as id')->groupBy('serverless_app_id')->pluck('id', 'serverless_app_id');
@@ -61,6 +64,7 @@ class ServerlessAppController extends Controller
         $this->own($workspace, $app);
         Gate::authorize('view', $workspace);
         $canManage = Gate::allows('manageMachines', $workspace);
+        app(ServerlessDeploys::class)->expireStale($app);
 
         return Inertia::render('workspace/ServerlessShow', [
             'workspace' => $workspace->toPageProps(),
@@ -128,8 +132,13 @@ class ServerlessAppController extends Controller
         $attributes = $this->attributes($data);
         // Where it runs is fixed once made: a new provider means a new app.
         unset($attributes['framework'], $attributes['provider']);
-        if ($app->live_deployment_id !== null) {
+        if (self::madeSomething($app)) {
+            // What's made stays where it is: the region with it, and the account unless it's the same one.
             unset($attributes['region']);
+            $integration = Integration::query()->whereKey((int) $attributes['integration_id'])->firstOrFail();
+            if ($integration->id !== $app->integration_id && ($reason = $this->otherAccount($app, $integration)) !== null) {
+                throw ValidationException::withMessages(['integrationId' => $reason]);
+            }
         }
         $app->fill($attributes);
         $changed = array_keys($app->getDirty());
@@ -222,7 +231,7 @@ class ServerlessAppController extends Controller
         Gate::authorize('manageMachines', $workspace);
         abort_unless($deployment->serverless_app_id === $app->id, 404);
         $deploys->cancel($deployment);
-        Activity::record($workspace, 'serverless.deploy', $app->name, null, $request->user(), ['app' => $app->slug, 'deploy' => $deployment->number, 'trigger' => 'cancel']);
+        Activity::record($workspace, 'serverless.cancel', $app->name, null, $request->user(), ['app' => $app->slug, 'deploy' => $deployment->number]);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Deploy #:number cancelled.', ['number' => $deployment->number])]);
 
@@ -239,8 +248,12 @@ class ServerlessAppController extends Controller
             'hostname' => ['required', 'string', 'max:253', 'regex:/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i'],
         ], [], ['hostname' => __('domain')]);
         $hostname = strtolower($data['hostname']);
-        if (ServerlessDomain::query()->where('hostname', $hostname)->exists()) {
-            throw ValidationException::withMessages(['hostname' => __(':domain is on a serverless app already.', ['domain' => $hostname])]);
+        if ($app->domains()->where('hostname', $hostname)->exists()) {
+            throw ValidationException::withMessages(['hostname' => __(':domain is on this app already.', ['domain' => $hostname])]);
+        }
+        // Only a name someone has proved is theirs (a live domain) keeps others out: a claim still waiting on DNS doesn't.
+        if (ServerlessDomain::query()->where('hostname', $hostname)->where('state', ServerlessDomain::ACTIVE)->exists()) {
+            throw ValidationException::withMessages(['hostname' => __(':domain is live on another serverless app.', ['domain' => $hostname])]);
         }
         if ($app->domains()->count() >= 20) {
             throw ValidationException::withMessages(['hostname' => __('An app can have 20 custom domains.')]);
@@ -370,6 +383,36 @@ class ServerlessAppController extends Controller
             'deploy_on_push' => (bool) ($data['deployOnPush'] ?? true),
             'env' => $env,
         ];
+    }
+
+    /** Whether the app has made anything at its provider yet. */
+    private static function madeSomething(ServerlessApp $app): bool
+    {
+        foreach (['bucket', 'script', 'function_name', 'distribution_id'] as $key) {
+            if ($app->resource($key) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Why the app can't move to this account (it reaches another Cloudflare or AWS account), or null. */
+    private function otherAccount(ServerlessApp $app, Integration $integration): ?string
+    {
+        if ($app->provider === ServerlessApp::CLOUDFLARE) {
+            try {
+                $same = app(CloudflareProvider::class)->accountId($integration) === $app->resource('account_id');
+            } catch (RuntimeException) {
+                $same = false;
+            }
+
+            return $same ? null : (string) __('This app’s Worker is in another Cloudflare account. Pick a token for the same account, or make a new app.');
+        }
+        $account = $integration->meta['account'] ?? null;
+
+        return is_string($account) && $account !== '' && $account === $app->resource('aws_account') ? null
+            : (string) __('This app’s bucket and distribution are in another AWS account. Pick a key for the same account, or make a new app.');
     }
 
     private function own(Workspace $workspace, ServerlessApp $app): void

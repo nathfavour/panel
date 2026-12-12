@@ -20,6 +20,11 @@ final class DeployServerlessApp extends Tool
         return 'deploy_serverless_app';
     }
 
+    public function enabled(): bool
+    {
+        return (bool) config('serverless.enabled');
+    }
+
     public function title(): string
     {
         return 'Deploy a serverless app';

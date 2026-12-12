@@ -37,15 +37,24 @@ const TYPES = {
     '.webmanifest': 'application/manifest+json',
     '.zip': 'application/zip',
 };
-const IMMUTABLE =
-    /(^|\/)(_astro|_next\/static|assets|static)\/|[.-][0-9a-f]{8,}\.[a-z0-9]+$/i;
+// Cached for a year only when the name changes with the content: Next.js's
+// and Astro's build folders, a Vite-style name-<8 character hash>.ext, or a
+// hex hash in the name (webpack, Gatsby). Anything else can change in place
+// (assets/logo.png), so browsers check back after an hour.
+const IMMUTABLE = [
+    /(^|\/)_next\/static\//,
+    /(^|\/)_astro\/.+[.-][A-Za-z0-9_-]{8}\.[a-z0-9]+$/,
+    /(^|\/)assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/,
+    /[.-][0-9a-f]{8,}\.[a-z0-9]+$/,
+];
+const hashed = (name) => IMMUTABLE.some((pattern) => pattern.test(name));
 
 const type = (name) =>
     TYPES[extname(name).toLowerCase()] ?? 'application/octet-stream';
 const cacheFor = (name) =>
     name.endsWith('.html')
         ? 'public, max-age=0, must-revalidate'
-        : IMMUTABLE.test(name)
+        : hashed(name)
           ? 'public, max-age=31536000, immutable'
           : 'public, max-age=3600';
 

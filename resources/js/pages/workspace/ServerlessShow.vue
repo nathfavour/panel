@@ -368,7 +368,7 @@ onBeforeUnmount(() => {
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                         class="text-status-down!"
-                        :disabled="app.removing"
+                        :disabled="app.removing && !app.error"
                         @select="removeOpen = true"
                     >
                         <FilledIcon name="box" />
@@ -474,7 +474,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-            v-if="app.removing"
+            v-if="app.removing && !app.error"
             class="mx-6 mb-4 flex items-start gap-2.5 rounded-[10px] border-[0.5px] border-edge-tray-panel bg-surface-tray-panel px-3.5 py-3 text-[13px]/5 text-fg-secondary"
             role="status"
         >
@@ -499,7 +499,14 @@ onBeforeUnmount(() => {
                 :size="15"
                 class="mt-0.5 shrink-0 text-status-down"
             />
-            <span class="min-w-0 break-words">{{ app.error }}</span>
+            <span class="min-w-0 break-words">{{
+                app.removing
+                    ? $t(
+                          'Removing it stopped: :error Remove it again to try once more, or untick the box to only take it out of ServerOS.',
+                          { error: app.error },
+                      )
+                    : app.error
+            }}</span>
         </div>
 
         <DashTabs>

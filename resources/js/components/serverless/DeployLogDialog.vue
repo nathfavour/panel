@@ -85,7 +85,9 @@ async function load(id: number): Promise<void> {
             return;
         }
         const before = deploy.value?.id === id ? deploy.value.state : null;
-        deploy.value = (await response.json()) as DeploymentLog;
+        const next = (await response.json()) as DeploymentLog;
+        if (asked !== id) return;
+        deploy.value = next;
         error.value = null;
         if (isRunning(deploy.value.state)) {
             timer = setTimeout(() => load(id), 1500);
@@ -122,6 +124,8 @@ watch(
 );
 
 onBeforeUnmount(() => {
+    // A request still in flight then sees it isn't wanted, and starts no new timer.
+    asked = null;
     clearTimeout(timer);
     clearInterval(clock);
 });

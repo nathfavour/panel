@@ -154,6 +154,19 @@ class ServerlessApp extends Model
         });
     }
 
+    /**
+     * Certificates the app no longer uses, waiting to be deleted once
+     * CloudFront lets go of them.
+     *
+     * @return list<string>
+     */
+    public function staleCertificates(): array
+    {
+        $list = $this->resources['stale_certificates'] ?? [];
+
+        return is_array($list) ? array_values(array_filter($list, fn ($arn) => is_string($arn) && $arn !== '')) : [];
+    }
+
     public function resource(string $key): ?string
     {
         $value = $this->resources[$key] ?? null;
@@ -161,7 +174,7 @@ class ServerlessApp extends Model
         return is_string($value) && $value !== '' ? $value : null;
     }
 
-    /** @param  array<string, string|null>  $values */
+    /** @param  array<string, string|list<string>|null>  $values  null forgets the key */
     public function remember(array $values): void
     {
         $this->forceFill(['resources' => array_filter([...($this->resources ?? []), ...$values], fn ($v) => $v !== null)])->save();
@@ -178,11 +191,6 @@ class ServerlessApp extends Model
         }
 
         return $out;
-    }
-
-    public function nextNumber(): int
-    {
-        return (int) $this->deployments()->max('number') + 1;
     }
 
     /** The newest deploy that hasn't finished, if any. */

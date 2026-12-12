@@ -90,7 +90,9 @@ return new class extends Migration
             $table->timestamp('checked_at')->nullable();
             $table->timestamps();
 
-            $table->unique('hostname', 'serverless_domains_hostname_unique');
+            // The same name can wait on DNS in several workspaces; only one can be live (checked as it goes live).
+            $table->unique(['serverless_app_id', 'hostname'], 'serverless_domains_app_hostname_unique');
+            $table->index('hostname', 'serverless_domains_hostname_index');
         });
     }
 

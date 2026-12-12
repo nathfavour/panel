@@ -63,7 +63,7 @@ final class CloudflareWorkers implements Target
         );
     }
 
-    public function activate(ServerlessApp $app, ServerlessDeployment $deployment, array $output): void
+    public function activate(ServerlessApp $app, ServerlessDeployment $deployment, array $output, bool $live = true): void
     {
         $version = is_string($output['version_id'] ?? null) ? $output['version_id'] : null;
         if ($version === null) {
@@ -71,6 +71,14 @@ final class CloudflareWorkers implements Target
         }
         $url = is_string($output['url'] ?? null) && str_starts_with($output['url'], 'https://') ? $output['url'] : $this->workersDevUrl($app);
         $deployment->forceFill(['version' => $version])->save();
+        // wrangler made it live as it uploaded; a newer deploy that went live first goes back on top.
+        $newer = $app->liveDeployment;
+        if (! $live && $newer !== null && $newer->version !== null) {
+            $this->rollback($app, $newer);
+            $deployment->note(__('Cloudflare has version :version. Deploy #:number stays live.', ['version' => $version, 'number' => $newer->number]));
+
+            return;
+        }
         $deployment->note(__('Cloudflare made version :version live.', ['version' => $version]));
         if ($url !== null) {
             $app->forceFill(['url' => $url])->save();
@@ -114,7 +122,7 @@ final class CloudflareWorkers implements Target
         ])->save();
     }
 
-    public function checkDomain(ServerlessApp $app, ServerlessDomain $domain): void
+    public function checkDomains(ServerlessApp $app): void
     {
         // Workers custom domains are live once added; Cloudflare issues the certificate itself.
     }
@@ -259,6 +267,11 @@ final class CloudflareWorkers implements Target
         $adapter = (string) config('serverless.tools.opennext_cloudflare');
         $wrangler = (string) config('serverless.tools.wrangler');
         $vars = self::varFlags($app);
+        // OpenNext runs the app's build script itself; a build command of the app's own runs first instead.
+        $custom = $app->build_command !== null && trim($app->build_command) !== '' ? trim($app->build_command) : null;
+        $build = $custom === null
+            ? "say \"Building with OpenNext\"\nnpx opennextjs-cloudflare build"
+            : "say \"Building\"\n{$custom}\nsay \"Building with OpenNext\"\nnpx opennextjs-cloudflare build --skipNextBuild";
 
         return <<<SH
 say "Adding OpenNext's Cloudflare adapter"
@@ -282,8 +295,7 @@ if [ ! -f wrangler.jsonc ] && [ ! -f wrangler.json ] && [ ! -f wrangler.toml ]; 
 }
 SERVEROS_EOF
 fi
-say "Building with OpenNext"
-npx opennextjs-cloudflare build
+{$build}
 say "Deploying to Cloudflare Workers"
 npx wrangler deploy --name "\$SERVEROS_SCRIPT"{$vars}
 SH."\n".self::resultFunction();

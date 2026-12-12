@@ -34,14 +34,16 @@ interface Target
     public function prepare(ServerlessApp $app, ServerlessDeployment $deployment): BuildPlan;
 
     /**
-     * After the build: makes its version the live one, and records the
-     * version on the deployment.
+     * After the build: records the version on the deployment and, when
+     * `$live`, makes it the live one. Not `$live` when a newer deploy went
+     * live while this one built: the version is kept to roll back to, and
+     * the newer one stays live.
      *
      * @param  array<string, mixed>  $output  what the build wrote to result.json
      *
      * @throws ServerlessFailed
      */
-    public function activate(ServerlessApp $app, ServerlessDeployment $deployment, array $output): void;
+    public function activate(ServerlessApp $app, ServerlessDeployment $deployment, array $output, bool $live = true): void;
 
     /**
      * Puts an earlier deploy's version back.
@@ -54,12 +56,13 @@ interface Target
     public function addDomain(ServerlessApp $app, ServerlessDomain $domain): void;
 
     /**
-     * Moves a pending domain on (its certificate issued, say). Does nothing
-     * for one that's done.
+     * Moves the app's pending domains on (their certificate issued, say),
+     * and deletes certificates nothing uses any more. Does nothing when
+     * there's nothing to do.
      *
      * @throws ServerlessFailed
      */
-    public function checkDomain(ServerlessApp $app, ServerlessDomain $domain): void;
+    public function checkDomains(ServerlessApp $app): void;
 
     /** @throws ServerlessFailed */
     public function removeDomain(ServerlessApp $app, ServerlessDomain $domain): void;

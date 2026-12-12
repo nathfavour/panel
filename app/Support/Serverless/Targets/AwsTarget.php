@@ -49,21 +49,11 @@ abstract class AwsTarget implements Target
 
     public function addDomain(ServerlessApp $app, ServerlessDomain $domain): void
     {
-        $api = $this->api($app);
-        $names = $this->domainNames($app);
-        $made = $api->acm('RequestCertificate', [
-            'DomainName' => $names[0],
-            ...(count($names) > 1 ? ['SubjectAlternativeNames' => array_slice($names, 1)] : []),
-            'ValidationMethod' => 'DNS',
-            'IdempotencyToken' => substr(hash('sha256', $app->id.'|'.implode(',', $names)), 0, 32),
-            'Tags' => [['Key' => 'serveros:app', 'Value' => $app->slug]],
-        ]);
-        $arn = is_string($made['CertificateArn'] ?? null) ? $made['CertificateArn'] : throw new ServerlessFailed(__('ACM didn’t say which certificate it made.'));
-        $app->remember(['pending_certificate_arn' => $arn]);
         $domain->forceFill(['state' => ServerlessDomain::PENDING, 'error' => null])->save();
+        $this->requestCertificate($app, $this->domainNames($app));
         // ACM fills in the validation record a few seconds after the request.
         for ($try = 0; $try < 5; $try++) {
-            $this->checkDomain($app->refresh(), $domain);
+            $this->checkDomains($app->refresh());
             if (($domain->refresh()->records ?? []) !== [] || $domain->state !== ServerlessDomain::PENDING) {
                 return;
             }
@@ -71,10 +61,10 @@ abstract class AwsTarget implements Target
         }
     }
 
-    public function checkDomain(ServerlessApp $app, ServerlessDomain $domain): void
+    public function checkDomains(ServerlessApp $app): void
     {
         $api = $this->api($app);
-        $this->deleteOldCertificate($app, $api);
+        $this->deleteStaleCertificates($app, $api);
         $arn = $app->resource('pending_certificate_arn');
         if ($arn === null) {
             return;
@@ -103,6 +93,7 @@ abstract class AwsTarget implements Target
         if (in_array($status, ['FAILED', 'VALIDATION_TIMED_OUT', 'REVOKED', 'EXPIRED'], true)) {
             $reason = (string) ($certificate['FailureReason'] ?? $status);
             $app->domains()->where('state', ServerlessDomain::PENDING)->update(['state' => ServerlessDomain::FAILED, 'error' => __('ACM couldn’t issue the certificate (:reason). Check the validation record, then remove the domain and add it again.', ['reason' => $reason])]);
+            $this->retire($app, $arn);
             $app->remember(['pending_certificate_arn' => null]);
 
             return;
@@ -112,24 +103,46 @@ abstract class AwsTarget implements Target
             return;
         }
 
+        // Proving the name is what makes it this app's: one already live on another app is turned down here.
+        foreach ($app->domains()->where('state', ServerlessDomain::PENDING)->get() as $pending) {
+            if (ServerlessDomain::query()->where('hostname', $pending->hostname)->where('state', ServerlessDomain::ACTIVE)->where('serverless_app_id', '!=', $app->id)->exists()) {
+                $pending->forceFill(['state' => ServerlessDomain::FAILED, 'error' => __(':domain is live on another app already. Remove it there first.', ['domain' => $pending->hostname])])->save();
+            }
+        }
         $names = $this->domainNames($app);
         $this->updateDistribution($api, (string) $app->resource('distribution_id'), fn (string $config) => CloudFrontConfig::withDomains($config, $names, $arn));
-        $old = $app->resource('certificate_arn');
-        $app->remember(['certificate_arn' => $arn, 'pending_certificate_arn' => null, 'old_certificate_arn' => $old !== $arn ? $old : null]);
+        $previous = $app->resource('certificate_arn');
+        if ($previous !== null && $previous !== $arn) {
+            $this->retire($app, $previous);
+        }
+        $app->remember(['certificate_arn' => $arn, 'pending_certificate_arn' => null]);
         $app->domains()->where('state', ServerlessDomain::PENDING)->update(['state' => ServerlessDomain::ACTIVE, 'error' => null]);
     }
 
     public function removeDomain(ServerlessApp $app, ServerlessDomain $domain): void
     {
-        if ($app->resource('distribution_id') === null) {
-            return;
-        }
+        $left = $app->domains()->whereKeyNot($domain->id)->where('state', '!=', ServerlessDomain::FAILED)->orderBy('id')->get();
+        $active = self::hostnames($left->where('state', ServerlessDomain::ACTIVE));
         $api = $this->api($app);
-        $left = self::hostnames($app->domains()->whereKeyNot($domain->id)->where('state', ServerlessDomain::ACTIVE)->orderBy('id')->get());
-        $certificate = $left === [] ? null : $app->resource('certificate_arn');
-        $this->updateDistribution($api, (string) $app->resource('distribution_id'), fn (string $config) => CloudFrontConfig::withDomains($config, $left, $certificate));
-        if ($left === []) {
-            $app->remember(['old_certificate_arn' => $app->resource('certificate_arn'), 'certificate_arn' => null]);
+
+        if ($app->resource('distribution_id') !== null) {
+            // The certificate in use covers the names that stay, so it stays until a new one is issued.
+            $certificate = $active === [] ? null : $app->resource('certificate_arn');
+            $this->updateDistribution($api, (string) $app->resource('distribution_id'), fn (string $config) => CloudFrontConfig::withDomains($config, $active, $certificate));
+            if ($active === [] && ($current = $app->resource('certificate_arn')) !== null) {
+                $this->retire($app, $current);
+                $app->remember(['certificate_arn' => null]);
+            }
+        }
+
+        // A request that still waits on the removed name is replaced by one for the names that are left.
+        $pending = $app->resource('pending_certificate_arn');
+        if ($pending !== null) {
+            $this->retire($app, $pending);
+            $app->remember(['pending_certificate_arn' => null]);
+            if ($left->contains(fn (ServerlessDomain $d) => $d->state === ServerlessDomain::PENDING)) {
+                $this->requestCertificate($app, self::hostnames($left));
+            }
         }
     }
 
@@ -164,7 +177,8 @@ abstract class AwsTarget implements Target
         if ($bucket === null) {
             $bucket = 'serveros-'.substr($app->slug, 0, 40).'-'.strtolower(Str::random(6));
             $api->createBucket($this->region($app), $bucket);
-            $app->remember(['bucket' => $bucket, 'region' => $this->region($app)]);
+            $account = $this->integration($app)->meta['account'] ?? null;
+            $app->remember(['bucket' => $bucket, 'region' => $this->region($app), 'aws_account' => is_string($account) ? $account : null]);
         }
 
         return $bucket;
@@ -203,10 +217,7 @@ abstract class AwsTarget implements Target
         $app->forceFill(['url' => 'https://'.$domain])->save();
 
         if ($app->resource('pending_certificate_arn') !== null) {
-            $first = $app->domains()->where('state', ServerlessDomain::PENDING)->first();
-            if ($first !== null) {
-                $this->checkDomain($app->refresh(), $first);
-            }
+            $this->checkDomains($app->refresh());
         }
     }
 
@@ -271,20 +282,13 @@ abstract class AwsTarget implements Target
 
     protected function destroyCertificates(ServerlessApp $app, AwsApi $api): void
     {
-        foreach (['certificate_arn', 'pending_certificate_arn', 'old_certificate_arn'] as $key) {
-            $arn = $app->resource($key);
-            if ($arn === null) {
-                continue;
+        foreach (['certificate_arn', 'pending_certificate_arn'] as $key) {
+            if (($arn = $app->resource($key)) !== null) {
+                $this->retire($app, $arn);
+                $app->remember([$key => null]);
             }
-            try {
-                $api->acm('DeleteCertificate', ['CertificateArn' => $arn]);
-            } catch (ServerlessFailed $e) {
-                if (! $e->is('ResourceNotFoundException')) {
-                    throw $e;
-                }
-            }
-            $app->remember([$key => null]);
         }
+        $this->deleteStaleCertificates($app, $api);
     }
 
     /** Polls until a step at the provider is done, for at most `$seconds`. */
@@ -319,23 +323,52 @@ abstract class AwsTarget implements Target
         return $out;
     }
 
-    private function deleteOldCertificate(ServerlessApp $app, AwsApi $api): void
+    /**
+     * Asks ACM for a certificate covering these names, as the app's pending one.
+     *
+     * @param  list<string>  $names
+     */
+    private function requestCertificate(ServerlessApp $app, array $names): void
     {
-        $old = $app->resource('old_certificate_arn');
-        if ($old === null) {
+        if ($names === []) {
             return;
         }
-        try {
-            $api->acm('DeleteCertificate', ['CertificateArn' => $old]);
-        } catch (ServerlessFailed $e) {
-            // Still on the distribution until CloudFront has finished switching.
-            if ($e->is('ResourceInUseException')) {
-                return;
-            }
-            if (! $e->is('ResourceNotFoundException')) {
-                throw $e;
+        $made = $this->api($app)->acm('RequestCertificate', [
+            'DomainName' => $names[0],
+            ...(count($names) > 1 ? ['SubjectAlternativeNames' => array_slice($names, 1)] : []),
+            'ValidationMethod' => 'DNS',
+            'IdempotencyToken' => substr(hash('sha256', $app->id.'|'.implode(',', $names)), 0, 32),
+            'Tags' => [['Key' => 'serveros:app', 'Value' => $app->slug]],
+        ]);
+        $arn = is_string($made['CertificateArn'] ?? null) ? $made['CertificateArn'] : throw new ServerlessFailed(__('ACM didn’t say which certificate it made.'));
+        $previous = $app->resource('pending_certificate_arn');
+        if ($previous !== null && $previous !== $arn) {
+            $this->retire($app, $previous);
+        }
+        $app->remember(['pending_certificate_arn' => $arn]);
+    }
+
+    /** Puts a certificate on the list to delete once nothing uses it. */
+    private function retire(ServerlessApp $app, string $arn): void
+    {
+        $app->remember(['stale_certificates' => array_values(array_unique([...$app->staleCertificates(), $arn]))]);
+    }
+
+    /** Deletes the certificates the app no longer uses; one CloudFront still holds waits for the next check. */
+    private function deleteStaleCertificates(ServerlessApp $app, AwsApi $api): void
+    {
+        $left = [];
+        foreach ($app->staleCertificates() as $arn) {
+            try {
+                $api->acm('DeleteCertificate', ['CertificateArn' => $arn]);
+            } catch (ServerlessFailed $e) {
+                if ($e->is('ResourceInUseException')) {
+                    $left[] = $arn;
+                } elseif (! $e->is('ResourceNotFoundException')) {
+                    throw $e;
+                }
             }
         }
-        $app->remember(['old_certificate_arn' => null]);
+        $app->remember(['stale_certificates' => $left === [] ? null : $left]);
     }
 }

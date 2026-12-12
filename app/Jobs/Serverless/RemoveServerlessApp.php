@@ -4,8 +4,10 @@ namespace App\Jobs\Serverless;
 
 use App\Models\Activity;
 use App\Models\ServerlessApp;
+use App\Support\Serverless\ServerlessDeploys;
 use App\Support\Serverless\ServerlessFailed;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -36,7 +38,7 @@ class RemoveServerlessApp implements ShouldQueue
         }
         if ($this->atProvider) {
             try {
-                if (! $app->target()->destroy($app)) {
+                if (! app(ServerlessDeploys::class)->destroy($app)) {
                     if ($this->round >= self::MAX_ROUNDS) {
                         $app->forceFill(['error' => __('CloudFront still hasn’t let go of the distribution. Delete it in the AWS console, then remove the app again.')])->save();
 
@@ -48,6 +50,10 @@ class RemoveServerlessApp implements ShouldQueue
                 }
             } catch (ServerlessFailed $e) {
                 $app->forceFill(['error' => $e->getMessage()])->save();
+
+                return;
+            } catch (LockTimeoutException) {
+                self::dispatch($this->appId, true, $this->round + 1)->delay(now()->addMinutes(3));
 
                 return;
             }

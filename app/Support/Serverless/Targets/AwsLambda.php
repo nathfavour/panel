@@ -21,13 +21,13 @@ final class AwsLambda extends AwsTarget
 {
     /** The build's last step: upload what it made, and say what in result.json. */
     public const string DEPLOY_STEP = <<<'SH'
-[ -f .next/standalone/server.js ] || fail "Next.js didn't make a standalone server (.next/standalone/server.js). Check the build log above, or add output: 'standalone' to next.config."
-say "Packing the standalone server for Lambda"
 STANDALONE=.next/standalone
 # A monorepo's standalone output nests the app under its path from the root.
 APP_PATH=$(node -e 'const p=require("path");process.stdout.write(p.relative("/work/repo",process.cwd()))')
 SERVER_DIR=$STANDALONE
 if [ -n "$APP_PATH" ] && [ -f "$STANDALONE/$APP_PATH/server.js" ]; then SERVER_DIR="$STANDALONE/$APP_PATH"; fi
+[ -f "$SERVER_DIR/server.js" ] || fail "Next.js didn't make a standalone server ($SERVER_DIR/server.js). Check the build log above, or add output: 'standalone' to next.config."
+say "Packing the standalone server for Lambda"
 [ -d public ] && cp -R public "$SERVER_DIR/public"
 mkdir -p "$SERVER_DIR/.next" && cp -R .next/static "$SERVER_DIR/.next/static"
 cp /tmp/serveros/lambda.mjs "$SERVER_DIR/serveros-lambda.mjs"
@@ -79,7 +79,7 @@ JS;
         );
     }
 
-    public function activate(ServerlessApp $app, ServerlessDeployment $deployment, array $output): void
+    public function activate(ServerlessApp $app, ServerlessDeployment $deployment, array $output, bool $live = true): void
     {
         $key = is_string($output['key'] ?? null) ? $output['key'] : throw new ServerlessFailed(__('The build didn’t say where it uploaded the function.'));
         $api = $this->api($app);
@@ -88,6 +88,8 @@ JS;
         $name = $app->resource('function_name') ?? substr('serveros-'.$app->slug, 0, 64);
         $arch = in_array($output['arch'] ?? null, ['aarch64', 'arm64'], true) ? 'arm64' : 'x86_64';
         $env = ['Variables' => (object) [...$app->settings(), 'NODE_ENV' => 'production']];
+        // The same Node.js the build installed for, so native modules load.
+        $runtime = 'nodejs'.$app->node_version.'.x';
         $path = '/2015-03-31/functions/'.rawurlencode($name);
 
         $current = $api->lambdaFunction($region, $name);
@@ -96,7 +98,7 @@ JS;
             $deployment->note(__('Making Lambda function :name', ['name' => $name]));
             $this->retryWhileRoleSettles(fn () => $api->lambda($region, 'POST', '/2015-03-31/functions', [
                 'FunctionName' => $name,
-                'Runtime' => 'nodejs22.x',
+                'Runtime' => $runtime,
                 'Handler' => 'serveros-lambda.handler',
                 'Role' => $role,
                 'Code' => ['S3Bucket' => $bucket, 'S3Key' => $key],
@@ -110,7 +112,7 @@ JS;
             $app->remember(['function_name' => $name]);
         } else {
             $this->settled($api, $region, $name);
-            $api->lambda($region, 'PUT', $path.'/configuration', ['Environment' => $env]);
+            $api->lambda($region, 'PUT', $path.'/configuration', ['Environment' => $env, 'Runtime' => $runtime]);
             $this->settled($api, $region, $name);
             $api->lambda($region, 'PUT', $path.'/code', ['S3Bucket' => $bucket, 'S3Key' => $key, 'Architectures' => [$arch]]);
         }
@@ -124,6 +126,9 @@ JS;
         }
         $deployment->forceFill(['version' => $version])->save();
         $deployment->note(__('Published Lambda version :version', ['version' => $version]));
+        if (! $live) {
+            return;
+        }
 
         $this->pointAlias($api, $region, $name, $version);
         $url = $this->functionUrl($app, $api, $region, $name);

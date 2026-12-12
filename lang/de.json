@@ -5082,6 +5082,7 @@
     "Removing :displayName…": ":displayName wird entfernt…",
     "Removing :name.": ":name wird entfernt.",
     "Removing a volume deletes the data in it, and it can’t be undone.": "Wenn Sie ein Volume entfernen, werden die Daten darin gelöscht. Das lässt sich nicht rückgängig machen.",
+    "Removing it stopped: :error Remove it again to try once more, or untick the box to only take it out of ServerOS.": "Das Entfernen wurde angehalten: :error Entferne sie erneut, um es noch einmal zu versuchen, oder entferne das Häkchen, um sie nur aus ServerOS zu nehmen.",
     "Removing…": "Wird entfernt…",
     "Rename": "Umbenennen",
     "Rename :name": ":name umbenennen",

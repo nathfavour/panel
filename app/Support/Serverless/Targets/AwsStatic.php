@@ -48,12 +48,15 @@ SH;
         );
     }
 
-    public function activate(ServerlessApp $app, ServerlessDeployment $deployment, array $output): void
+    public function activate(ServerlessApp $app, ServerlessDeployment $deployment, array $output, bool $live = true): void
     {
         $api = $this->api($app);
         $folder = self::folder($deployment);
         $has404 = ($output['has_404'] ?? false) === true;
         $deployment->forceFill(['version' => $folder])->save();
+        if (! $live) {
+            return;
+        }
 
         $id = $app->resource('distribution_id');
         if ($id === null) {
@@ -62,6 +65,8 @@ SH;
 
             return;
         }
+        // Every deploy, so a bucket policy that failed once is put right by the next deploy.
+        $this->allowDistribution($app, $api);
 
         $this->updateDistribution($api, $id, fn (string $config) => CloudFrontConfig::withOriginPath($config, '/'.$folder, $app->spa, $has404));
         $this->invalidate($api, $id, 'serveros-'.$app->id.'-'.$deployment->number);
@@ -125,7 +130,13 @@ SH;
             $app->spa,
             $has404,
         ));
-        // Only this distribution may read the bucket.
+        $this->allowDistribution($app, $api);
+    }
+
+    /** Only this app's distribution may read its bucket. */
+    private function allowDistribution(ServerlessApp $app, AwsApi $api): void
+    {
+        $bucket = (string) $app->resource('bucket');
         $arn = $app->resource('distribution_arn');
         $api->putBucketPolicy($this->region($app), $bucket, (string) json_encode([
             'Version' => '2012-10-17',

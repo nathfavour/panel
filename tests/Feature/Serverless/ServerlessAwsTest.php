@@ -119,6 +119,7 @@ test('later static deploys and rollbacks only point CloudFront at another folder
             return $r->method() === 'GET' ? slaXml($config, 200, ['ETag' => 'ETAG-A']) : slaXml('<Distribution><Id>EDIST1</Id></Distribution>', 200, ['ETag' => 'ETAG-B']);
         },
         'cloudfront.amazonaws.com/2020-05-31/distribution/EDIST1/invalidation' => slaXml('<Invalidation><Id>I1</Id><Status>InProgress</Status></Invalidation>', 201),
+        'serveros-shop-abc123.s3.eu-west-2.amazonaws.com/*' => Http::response('', 204),
     ]);
     $first = slaDeployment($app, 1, ['prefix' => 'releases/1/site/'], ServerlessDeployment::SUCCEEDED, 'releases/1/site');
     $second = slaDeployment($app, 2, ['provider' => 'aws', 'kind' => 'static', 'prefix' => 'releases/2/site/', 'has_404' => false]);

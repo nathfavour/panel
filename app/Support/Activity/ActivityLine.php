@@ -382,6 +382,7 @@ final class ActivityLine
             'app.schedules' => $set('changed the scheduled commands of'),
             'serverless.created' => $set('made the serverless app', isset($meta['kind']) ? $t('(:kind)', ['kind' => (string) $meta['kind']]) : null),
             'serverless.deploy' => $set(($meta['trigger'] ?? null) === 'push' ? 'started a deploy from a push of' : 'started a deploy of', isset($meta['deploy']) ? $t('(#:number)', ['number' => (string) $meta['deploy']]) : null),
+            'serverless.cancel' => $set('cancelled a deploy of', isset($meta['deploy']) ? $t('(#:number)', ['number' => (string) $meta['deploy']]) : null, 'warn'),
             'serverless.live' => $set('put live', isset($meta['deploy']) ? $t('deploy #:number', ['number' => (string) $meta['deploy']]) : null, 'good'),
             'serverless.rollback' => $set('rolled back', isset($meta['deploy']) ? $t('to deploy #:number', ['number' => (string) $meta['deploy']]) : null, 'warn'),
             'serverless.settings' => $set('changed the settings of the serverless app', isset($meta['changed']) && is_array($meta['changed']) ? $t('(:what)', ['what' => implode(', ', array_map(fn ($field) => str_replace('_', ' ', (string) $field), $meta['changed']))]) : null),

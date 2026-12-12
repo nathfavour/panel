@@ -19,6 +19,11 @@ final class RollbackServerlessApp extends Tool
         return 'rollback_serverless_app';
     }
 
+    public function enabled(): bool
+    {
+        return (bool) config('serverless.enabled');
+    }
+
     public function title(): string
     {
         return 'Roll back a serverless app';

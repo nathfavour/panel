@@ -15,6 +15,11 @@ final class ListServerlessApps extends Tool
         return 'list_serverless_apps';
     }
 
+    public function enabled(): bool
+    {
+        return (bool) config('serverless.enabled');
+    }
+
     public function title(): string
     {
         return 'List serverless apps';

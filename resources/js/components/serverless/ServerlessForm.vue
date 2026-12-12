@@ -114,7 +114,7 @@ const rows = ref<EnvRow[]>(
 const rowsNow = (): string =>
     JSON.stringify(
         rows.value
-            .filter((r) => r.name.trim() !== '' && r.value !== '')
+            .filter((r) => r.name.trim() !== '')
             .map((r) => [r.name.trim(), r.value]),
     );
 const savedRows = ref(rowsNow());
@@ -398,7 +398,7 @@ function submit(): void {
         outputDir: data.framework === 'static' ? blank(data.outputDir) : null,
         spa: data.framework === 'static' && data.spa,
         env: rows.value
-            .filter((row) => row.name.trim() !== '' && row.value !== '')
+            .filter((row) => row.name.trim() !== '')
             .map((row) => ({ key: row.name.trim(), value: row.value })),
         ...(editing.value ? {} : { deployNow: true }),
     }));

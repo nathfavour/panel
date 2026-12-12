@@ -5082,6 +5082,7 @@
     "Removing :displayName…": "正在移除 :displayName…",
     "Removing :name.": "正在移除 :name。",
     "Removing a volume deletes the data in it, and it can’t be undone.": "移除卷会删除其中的数据，且无法撤销。",
+    "Removing it stopped: :error Remove it again to try once more, or untick the box to only take it out of ServerOS.": "移除已停止：:error 再移除一次以重试，或取消勾选，只把它从 ServerOS 中移除。",
     "Removing…": "正在移除…",
     "Rename": "重命名",
     "Rename :name": "重命名 :name",

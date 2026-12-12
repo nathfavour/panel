@@ -5082,6 +5082,7 @@
     "Removing :displayName…": ":displayName हटाया जा रहा है…",
     "Removing :name.": ":name को हटाया जा रहा है।",
     "Removing a volume deletes the data in it, and it can’t be undone.": "वॉल्यूम हटाने से उसका डेटा डिलीट हो जाता है, और यह वापस नहीं हो सकता।",
+    "Removing it stopped: :error Remove it again to try once more, or untick the box to only take it out of ServerOS.": "हटाना रुक गया: :error फिर से कोशिश करने के लिए इसे दोबारा हटाएँ, या इसे सिर्फ़ ServerOS से हटाने के लिए बॉक्स से निशान हटा दें।",
     "Removing…": "हटा रहे हैं…",
     "Rename": "नाम बदलें",
     "Rename :name": ":name का नाम बदलें",

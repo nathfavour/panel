@@ -7,6 +7,7 @@ use App\Mcp\Schema;
 use App\Mcp\Tool;
 use App\Models\ServerlessDeployment;
 use App\Models\ServerlessDomain;
+use App\Support\Serverless\ServerlessDeploys;
 use App\Support\Serverless\ServerlessProps;
 
 final class GetServerlessApp extends Tool
@@ -14,6 +15,11 @@ final class GetServerlessApp extends Tool
     public function name(): string
     {
         return 'get_serverless_app';
+    }
+
+    public function enabled(): bool
+    {
+        return (bool) config('serverless.enabled');
     }
 
     public function title(): string
@@ -35,6 +41,7 @@ final class GetServerlessApp extends Tool
     {
         $data = $this->validate($arguments, ['app' => ['required', 'string', 'max:100']]);
         $app = ServerlessAppRef::find($context, $data['app']);
+        app(ServerlessDeploys::class)->expireStale($app);
         $props = ServerlessProps::app($app, false);
 
         return [
