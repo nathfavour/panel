@@ -262,15 +262,16 @@ final class AwsApi
                 }
             }
             $authorization = (new AwsSigner($this->keyId, $this->secret))->authorization($method, $path === '' ? '/' : $path, $queryString, $signed, $body, $region, $service, $at);
-            $send = [...$headers, ...$signed, 'Authorization' => $authorization];
-            unset($send['host']);
+            // The content type goes once, with the body: sent twice, it no longer matches what was signed.
+            $type = $signed['content-type'] ?? null;
+            $send = array_filter([...$headers, ...$signed, 'Authorization' => $authorization], fn (string $name) => ! in_array(strtolower($name), ['host', 'content-type'], true), ARRAY_FILTER_USE_KEY);
 
             try {
-                $response = Http::withHeaders($send)
-                    ->timeout(self::TIMEOUT)
-                    ->connectTimeout(10)
-                    ->withBody($body, $headers['Content-Type'] ?? '')
-                    ->send($method, $url.($queryString === '' ? '' : '?'.$queryString));
+                $request = Http::withHeaders($send)->timeout(self::TIMEOUT)->connectTimeout(10);
+                if ($body !== '' || $type !== null) {
+                    $request = $request->withBody($body, $type ?? 'application/octet-stream');
+                }
+                $response = $request->send($method, $url.($queryString === '' ? '' : '?'.$queryString));
             } catch (ConnectionException) {
                 if ($try < self::TRIES) {
                     Sleep::for(500 * $try)->milliseconds();

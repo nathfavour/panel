@@ -153,8 +153,9 @@ final class ServerlessProps
     private static function buildLog(DaemonJob $job): array
     {
         $log = array_values(array_map('strval', $job->log ?? []));
-        $tail = is_array($job->error) && is_array($job->error['output_tail'] ?? null) ? array_values(array_map('strval', $job->error['output_tail'])) : [];
-        $missing = array_values(array_filter($tail, fn (string $line) => ! in_array($line, $log, true)));
+        $tail = is_array($job->error) && is_array($job->error['output_tail'] ?? null) ? $job->error['output_tail'] : [];
+        // The tail has blank lines as nulls; only lines with something in them that the log doesn't have are added.
+        $missing = array_values(array_filter(array_map(fn ($line) => is_string($line) ? $line : '', $tail), fn (string $line) => trim($line) !== '' && ! in_array($line, $log, true)));
 
         return [...$log, ...$missing];
     }

@@ -253,6 +253,12 @@ class ServerlessAppController extends Controller
 
             throw ValidationException::withMessages(['hostname' => $e->getMessage()]);
         }
+        // One the provider can't take (no zone for it in the Cloudflare account) isn't kept.
+        if ($domain->refresh()->state === ServerlessDomain::FAILED) {
+            $domain->delete();
+
+            throw ValidationException::withMessages(['hostname' => (string) $domain->error]);
+        }
         Activity::record($workspace, 'serverless.domain', $app->name, null, $request->user(), ['app' => $app->slug, 'domain' => $hostname]);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $domain->refresh()->state === ServerlessDomain::ACTIVE

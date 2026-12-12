@@ -8,6 +8,7 @@ use App\Models\ServerlessDeployment;
 use App\Models\ServerlessDomain;
 use App\Models\Workspace;
 use App\Support\Integrations\Aws\AwsSigner;
+use App\Support\Serverless\Aws\AwsApi;
 use App\Support\Serverless\Aws\CloudFrontConfig;
 use App\Support\Serverless\Aws\S3PostPolicy;
 use App\Support\Serverless\BuildPlan;
@@ -353,3 +354,33 @@ test('every kind of build script is valid shell and carries no secret', function
     'Next.js on Lambda' => ['nextjs', 'aws', 'NEXT_PRIVATE_STANDALONE=true'],
     'static on S3' => ['static', 'aws', 'upload.mjs site'],
 ]);
+
+test('a domain no zone in the Cloudflare account covers is turned down, not kept', function () {
+    $workspace = Workspace::factory()->create();
+    $machine = Machine::factory()->for($workspace)->create();
+    $integration = Integration::query()->create([
+        'workspace_id' => $workspace->id, 'provider' => 'cloudflare', 'label' => 'CF', 'credentials' => ['token' => 'cf-token-1234567890abcdefghij'],
+        'fingerprint' => Str::random(32), 'meta' => ['account_id' => 'acc1'], 'status' => 'connected',
+    ]);
+    $app = ServerlessApp::query()->create([
+        'workspace_id' => $workspace->id, 'name' => 'Site', 'slug' => 'site', 'framework' => 'static', 'provider' => 'cloudflare',
+        'integration_id' => $integration->id, 'builder_machine_id' => $machine->id, 'repo' => 'https://github.com/acme/site', 'branch' => 'main',
+    ]);
+    Http::fake(['api.cloudflare.com/client/v4/zones*' => Http::response(['success' => true, 'result' => []])]);
+
+    $this->actingAs($workspace->owner)->post($workspace->url().'/serverless/'.$app->id.'/domains', ['hostname' => 'shop.elsewhere.com'])
+        ->assertSessionHasErrors(['hostname' => 'None of this Cloudflare account’s zones covers shop.elsewhere.com. Add its zone to the account first, or use a name in a zone that’s there.']);
+    expect(ServerlessDomain::query()->count())->toBe(0);
+});
+
+test('AWS requests carry one content type, the one that was signed', function () {
+    Http::fake(['cloudfront.amazonaws.com/*' => slaXml('<OriginAccessControl><Id>E1</Id></OriginAccessControl>', 201)]);
+
+    (new AwsApi(SLA_KEY, SLA_SECRET))->cloudfront('POST', '/2020-05-31/origin-access-control', CloudFrontConfig::originAccessControl('x'));
+
+    Http::assertSent(function (HttpRequest $r) {
+        $signed = (string) str($r->header('Authorization')[0])->after('SignedHeaders=')->before(',');
+
+        return $r->header('Content-Type') === ['application/xml'] && str_contains($signed, 'content-type');
+    });
+});
