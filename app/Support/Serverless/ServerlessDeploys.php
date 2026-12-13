@@ -261,11 +261,14 @@ final class ServerlessDeploys
     /**
      * Takes away what the app made at its provider, holding the app's lock
      * so no deploy goes live halfway through. False when it has to be asked
-     * again later.
+     * again later. It waits only briefly for the lock: the removal job tries
+     * again later rather than outlast its own timeout.
+     *
+     * @throws LockTimeoutException
      */
     public function destroy(ServerlessApp $app): bool
     {
-        return $this->locked($app->id, self::LOCK_SECONDS, fn () => $app->target()->destroy($app->refresh()));
+        return $this->locked($app->id, 30, fn () => $app->target()->destroy($app->refresh()));
     }
 
     /** Stops a deploy that hasn't gone live. */

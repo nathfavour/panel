@@ -39,7 +39,8 @@ PREFIX=$(node -e 'process.stdout.write(JSON.parse(process.env.SERVEROS_S3_POST).
 say "Uploading the function to S3"
 node /tmp/serveros/upload.mjs file /work/out/server.zip "${PREFIX}server.zip"
 ARCH=$(uname -m)
-result "{\"provider\":\"aws\",\"kind\":\"lambda\",\"key\":\"${PREFIX}server.zip\",\"arch\":\"$ARCH\",\"size\":$(wc -c < /work/out/server.zip)}"
+NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]')
+result "{\"provider\":\"aws\",\"kind\":\"lambda\",\"key\":\"${PREFIX}server.zip\",\"arch\":\"$ARCH\",\"node\":\"$NODE_MAJOR\",\"size\":$(wc -c < /work/out/server.zip)}"
 SH;
 
     public const string ALIAS = 'live';
@@ -88,8 +89,9 @@ JS;
         $name = $app->resource('function_name') ?? substr('serveros-'.$app->slug, 0, 64);
         $arch = in_array($output['arch'] ?? null, ['aarch64', 'arm64'], true) ? 'arm64' : 'x86_64';
         $env = ['Variables' => (object) [...$app->settings(), 'NODE_ENV' => 'production']];
-        // The same Node.js the build installed for, so native modules load.
-        $runtime = 'nodejs'.$app->node_version.'.x';
+        // The Node.js this build installed for (not the app's setting now, which may have changed since), so native modules load.
+        $node = is_string($output['node'] ?? null) && in_array($output['node'], ServerlessApp::NODE_VERSIONS, true) ? $output['node'] : $app->node_version;
+        $runtime = 'nodejs'.$node.'.x';
         $path = '/2015-03-31/functions/'.rawurlencode($name);
 
         $current = $api->lambdaFunction($region, $name);
@@ -174,6 +176,10 @@ JS;
             $app->remember(['function_name' => null, 'function_url' => null]);
         }
         $this->destroyCertificates($app, $api);
+        // A certificate CloudFront still holds is deleted on a later pass; the app stays until it's gone.
+        if ($app->refresh()->staleCertificates() !== []) {
+            return false;
+        }
         if (($bucket = $app->resource('bucket')) !== null) {
             $api->destroyBucket($this->region($app), $bucket);
             $app->remember(['bucket' => null]);

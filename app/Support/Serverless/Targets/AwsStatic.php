@@ -103,6 +103,10 @@ SH;
             $app->remember(['oac_id' => null]);
         }
         $this->destroyCertificates($app, $api);
+        // A certificate CloudFront still holds is deleted on a later pass; the app stays until it's gone.
+        if ($app->refresh()->staleCertificates() !== []) {
+            return false;
+        }
         if (($bucket = $app->resource('bucket')) !== null) {
             $api->destroyBucket($this->region($app), $bucket);
             $app->remember(['bucket' => null]);

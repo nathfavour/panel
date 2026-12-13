@@ -24,7 +24,8 @@ class RemoveServerlessApp implements ShouldQueue
 
     public int $tries = 1;
 
-    public int $timeout = 300;
+    // Emptying a big bucket takes a while; waiting for the app's lock never takes more than 30 seconds.
+    public int $timeout = 600;
 
     private const int MAX_ROUNDS = 60;
 

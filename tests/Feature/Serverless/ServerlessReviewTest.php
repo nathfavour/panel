@@ -7,6 +7,7 @@
  */
 
 use App\Jobs\Serverless\CheckServerlessDomains;
+use App\Jobs\Serverless\RemoveServerlessApp;
 use App\Mcp\Scopes;
 use App\Models\Activity;
 use App\Models\DaemonJob;
@@ -27,6 +28,7 @@ use App\Support\Serverless\Targets\CloudflareWorkers;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -354,4 +356,43 @@ describe('reading what a GitHub repository is', function () {
 
         $this->actingAs($viewer)->getJson($workspace->url().'/serverless/detect?repo=https://github.com/acme/shop&branch=main')->assertForbidden();
     });
+});
+
+test('Lambda runs the Node.js the build used, even when the setting changed while it built', function () {
+    [, $app] = slrApp('aws', 'nextjs', ['bucket' => 'b', 'region' => 'eu-west-2', 'function_name' => 'serveros-shop', 'function_url' => 'https://u.lambda-url.eu-west-2.on.aws/', 'distribution_id' => 'E1']);
+    $app->forceFill(['node_version' => '24'])->save();
+    $deployment = $app->deployments()->create(['number' => 1, 'state' => ServerlessDeployment::ACTIVATING, 'trigger' => 'manual', 'output' => ['key' => 'releases/1/server.zip', 'node' => '20']]);
+    Http::fake(function (HttpRequest $r) {
+        return match (true) {
+            str_ends_with($r->url(), '/configuration') && $r->method() === 'GET' => Http::response(['State' => 'Active', 'LastUpdateStatus' => 'Successful']),
+            str_ends_with($r->url(), '/versions') => Http::response(['Version' => '1'], 201),
+            default => Http::response([], 200),
+        };
+    });
+
+    app(ServerlessDeploys::class)->activate($deployment);
+
+    Http::assertSent(fn (HttpRequest $r) => str_ends_with($r->url(), '/configuration') && $r->method() === 'PUT' && $r['Runtime'] === 'nodejs20.x');
+});
+
+test('an app removed while CloudFront still holds its certificate stays until the certificate is deleted', function () {
+    Queue::fake();
+    [, $app] = slrApp('aws', 'static', ['bucket' => 'b', 'region' => 'eu-west-2', 'certificate_arn' => 'arn:cert']);
+    $inUse = true;
+    Http::fake(function (HttpRequest $r) use (&$inUse) {
+        if (str_starts_with($r->url(), 'https://acm.us-east-1.amazonaws.com/')) {
+            return $inUse ? Http::response(['message' => 'in use'], 400, ['x-amzn-ErrorType' => 'ResourceInUseException']) : Http::response([]);
+        }
+
+        return str_contains($r->url(), 'list-type=2') ? Http::response('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>', 200, ['Content-Type' => 'application/xml']) : Http::response('', 204);
+    });
+
+    (new RemoveServerlessApp($app->id))->handle();
+    expect(ServerlessApp::query()->find($app->id))->not->toBeNull()
+        ->and($app->refresh()->staleCertificates())->toBe(['arn:cert']);
+    Queue::assertPushed(RemoveServerlessApp::class);
+
+    $inUse = false;
+    (new RemoveServerlessApp($app->id, true, 2))->handle();
+    expect(ServerlessApp::query()->find($app->id))->toBeNull();
 });
