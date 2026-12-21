@@ -183,6 +183,14 @@
       "pull_request": 273,
       "comment_id": 7851880523,
       "cla_version": "1.0"
+    },
+    {
+      "id": 898020,
+      "login": "kazimakgul",
+      "signed_at": "2026-12-21T04:45:10Z",
+      "pull_request": 300,
+      "comment_id": 7901856891,
+      "cla_version": "1.0"
     }
   ]
 }
