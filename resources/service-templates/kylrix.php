@@ -3,7 +3,7 @@
 return [
     'name' => 'Kylrix',
     'category' => 'Self-hosted',
-    'description' => 'Zero-exposure secrets and persistent memory for agents. Local-first MCP workspace with an encrypted vault and shared agent sessions.',
+    'description' => 'Stores secrets, agent memory, and shared sessions.',
     'icon' => 'lock',
     'kind' => 'compose',
     'port' => 5003,
