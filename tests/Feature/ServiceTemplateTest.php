@@ -47,10 +47,10 @@ function sentJob(): array
     return json_decode($command->body(), true)['command']['job'];
 }
 
-test('the catalog has four hundred and fifty-seven valid templates and every compose variable is provided', function () {
+test('the catalog has four hundred and fifty-eight valid templates and every compose variable is provided', function () {
     $templates = app(ServiceTemplateCatalog::class)->all();
 
-    expect($templates)->toHaveCount(457);
+    expect($templates)->toHaveCount(458);
 
     foreach ($templates as $template) {
         expect(in_array($template->category, ServiceTemplate::CATEGORIES, true))->toBeTrue();
@@ -112,6 +112,50 @@ test('a database template deploys its compose file with a generated password', f
 
     expect($response->json('generated.0.key'))->toBe('POSTGRES_PASSWORD')
         ->and($response->json('generated.0.value'))->toBe($job['env']['POSTGRES_PASSWORD']);
+});
+
+test('Kylrix deploys a pinned image with generated secrets and a public URL', function () {
+    [$workspace, , $url] = templateMachine();
+
+    $response = $this->actingAs($workspace->owner)->postJson($url, [
+        'template' => 'kylrix',
+        'service' => 'kylrix',
+        'domain' => 'kylrix.example.com',
+        'port' => 5003,
+    ])->assertAccepted();
+
+    $job = sentJob();
+
+    expect($job['files']['compose.yaml'])
+        ->toContain('image: ghcr.io/kylrix/kylrix:0ce045c63705d9ae9c55ba96f847f95bd7cb4420')
+        ->toContain('127.0.0.1:${PORT}:3000')
+        ->toContain('data:/app/data')
+        ->not->toContain(':latest')
+        ->and($job['env']['APP_URL'])->toBe('https://kylrix.example.com')
+        ->and($job['env']['AUTH_EMAIL_PASSWORD_SIGNUP'])->toBe('true')
+        ->and($job['health']['path'])->toBe('/api/health')
+        ->and($job['domains'])->toBe(['kylrix.example.com']);
+
+    $generated = collect($response->json('generated'))->keyBy('key');
+    expect($generated->keys()->sort()->values()->all())
+        ->toBe(['ATTACHMENT_URL_SIGNING_SECRET', 'BETTER_AUTH_SECRET', 'KYLRIX_INTERNAL_JOBS_SECRET', 'KYLRIX_MEK']);
+
+    foreach ($generated as $key => $secret) {
+        expect(strlen($secret['value']))->toBe(32)
+            ->and($job['env'][$key])->toBe($secret['value']);
+    }
+});
+
+test('Kylrix lets email/password sign-ups be turned off after the first account', function () {
+    [$workspace, , $url] = templateMachine();
+
+    $this->actingAs($workspace->owner)->postJson($url, [
+        'template' => 'kylrix',
+        'service' => 'kylrix',
+        'env' => ['AUTH_EMAIL_PASSWORD_SIGNUP' => 'false'],
+    ])->assertAccepted();
+
+    expect(sentJob()['env']['AUTH_EMAIL_PASSWORD_SIGNUP'])->toBe('false');
 });
 
 test('a database template runs another tag of its image when one is asked for, and is the same deploy as before without one', function () {
